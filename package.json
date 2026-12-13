@@ -1,0 +1,157 @@
+{
+  "name": "ts-snippet-translator",
+  "displayName": "TS Snippet Translator",
+  "description": "面向开发者的 TypeScript 小段代码跨语言对照工具：选中代码，一键转换为 Go / Rust / Python 并附带差异说明。",
+  "version": "0.1.0",
+  "publisher": "your-publisher-id",
+  "author": {
+    "name": "dsjerry"
+  },
+  "license": "MIT",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/dsjerry/ts-snippet-translator.git"
+  },
+  "bugs": {
+    "url": "https://github.com/dsjerry/ts-snippet-translator/issues"
+  },
+  "homepage": "https://github.com/dsjerry/ts-snippet-translator#readme",
+  "engines": {
+    "vscode": "^1.146.0"
+  },
+  "categories": [
+    "Programming Languages",
+    "Other"
+  ],
+  "keywords": [
+    "typescript",
+    "go",
+    "rust",
+    "python",
+    "translate",
+    "snippet",
+    "llm"
+  ],
+  "main": "./dist/extension.js",
+  "activationEvents": [
+    "onStartupFinished",
+    "onCommand:ts-snippet-translator.translate",
+    "onView:tsSnippetTranslator.controls"
+  ],
+  "scripts": {
+    "build": "node esbuild.mjs",
+    "watch": "node esbuild.mjs --watch",
+    "typecheck": "tsc --noEmit",
+    "test": "node --require ./test/helpers/setup.cjs --import tsx --test \"test/**/*.test.ts\"",
+    "package": "vsce package",
+    "vscode:prepublish": "node esbuild.mjs --production"
+  },
+  "contributes": {
+    "commands": [
+      {
+        "command": "ts-snippet-translator.translate",
+        "title": "Translate Snippet",
+        "category": "TS Snippet Translator"
+      },
+      {
+        "command": "ts-snippet-translator.setApiKey",
+        "title": "设置 API Key",
+        "category": "TS Snippet Translator"
+      },
+      {
+        "command": "ts-snippet-translator.clearApiKey",
+        "title": "清除 API Key",
+        "category": "TS Snippet Translator"
+      }
+    ],
+    "viewsContainers": {
+      "activitybar": [
+        {
+          "id": "tsSnippetTranslator",
+          "title": "TS Snippet Translator",
+          "icon": "media/activity-icon.svg"
+        }
+      ]
+    },
+    "views": {
+      "tsSnippetTranslator": [
+        {
+          "type": "webview",
+          "id": "tsSnippetTranslator.controls",
+          "name": "转换"
+        }
+      ]
+    },
+    "menus": {
+      "editor/context": [
+        {
+          "command": "ts-snippet-translator.translate",
+          "when": "editorHasSelection && resourceLangId == typescript",
+          "group": "navigation"
+        }
+      ]
+    },
+    "configuration": {
+      "title": "TS Snippet Translator",
+      "properties": {
+        "tsSnippetTranslator.llm.provider": {
+          "type": "string",
+          "enum": [
+            "openai",
+            "copilot"
+          ],
+          "enumDescriptions": [
+            "使用下方配置的 OpenAI 兼容接口（baseUrl / apiKey / model）。",
+            "使用 VS Code 内置的 GitHub Copilot 语言模型（需已登录 Copilot，首次使用时需在弹窗中授权）。"
+          ],
+          "default": "openai",
+          "description": "LLM 来源。"
+        },
+        "tsSnippetTranslator.llm.baseUrl": {
+          "type": "string",
+          "default": "https://api.openai.com/v1",
+          "description": "LLM 接口地址（OpenAI 兼容的 Chat Completions 接口，会自动拼接 /chat/completions）。仅 provider 为 openai 时生效。"
+        },
+        "tsSnippetTranslator.llm.apiKey": {
+          "type": "string",
+          "default": "",
+          "description": "已废弃：API Key 现保存在 VS Code 安全存储中，请使用命令「TS Snippet Translator: 设置 API Key」。旧值会在首次启动时自动迁移并清除。",
+          "deprecationMessage": "API Key 已迁移到安全存储，请使用命令「TS Snippet Translator: 设置 API Key」。",
+          "scope": "application"
+        },
+        "tsSnippetTranslator.llm.model": {
+          "type": "string",
+          "default": "",
+          "description": "模型名称，例如 gpt-4o-mini、deepseek-chat 等，需与所配置的接口匹配。仅 provider 为 openai 时生效。"
+        },
+        "tsSnippetTranslator.llm.copilotModel": {
+          "type": "string",
+          "default": "",
+          "description": "Copilot 模型（按 family 指定，例如 gpt-4o）。留空则使用第一个可用模型。仅 provider 为 copilot 时生效。"
+        },
+        "tsSnippetTranslator.llm.timeoutSeconds": {
+          "type": "number",
+          "default": 300,
+          "minimum": 10,
+          "maximum": 3600,
+          "description": "等待模型响应的超时时间（秒）。这是两次数据之间允许的最长间隔：流式输出期间只要持续收到内容就不会超时。推理模型或本地模型首包较慢时可调大。"
+        },
+        "tsSnippetTranslator.llm.promptTemplate": {
+          "type": "string",
+          "default": "你是代码转换专家，接收一段 TypeScript 代码。\n任务：翻译成【{targetLang}】等价代码。\n规则：\n1. 优先保持逻辑一致，不要随意新增功能。\n2. 标记无法直接等价转换的地方，写注释说明。\n3. 输出分为三块：\n   ---ts-original\n   （原文）\n   ---result-code\n   转换后的代码\n   ---notes\n   逐条列出差异：类型系统、异步、标准库、异常、内存、习惯写法差异，以及运行风险。\n4. 不要编造不存在的库，尽量使用标准库。\n5. 如果代码本身无法安全转换，直接说明限制，不要输出错误代码。\n\n待转换的 TypeScript 代码：\n```typescript\n{code}\n```",
+          "description": "发送给 LLM 的提示词模板。支持占位符 {targetLang}（目标语言）和 {code}（选中的 TypeScript 代码）；未包含 {code} 时会自动追加在末尾。留空则使用内置模板。",
+          "editPresentation": "multilineText"
+        }
+      }
+    }
+  },
+  "devDependencies": {
+    "@types/node": "22.20.7",
+    "@types/vscode": "1.146.0",
+    "@vscode/vsce": "^4.1.1",
+    "esbuild": "^0.28.2",
+    "highlight.js": "^11.12.0",
+    "tsx": "4.23.15",
+    "typescript": "^6.0.3"
+  }
+}
