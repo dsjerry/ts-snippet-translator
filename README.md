@@ -2,9 +2,11 @@
 
 面向开发者的 TypeScript 小段代码跨语言对照工具。选中一段 TypeScript（函数、类型、工具片段），一键转换为 **Go / Rust / Python** 等价代码，并给出语法差异、类型系统、异步、异常等方面的说明。
 
+转换采用 **AST 确定性转换优先、LLM 增强与兜底** 的方式：Python、Go 与 Rust 的可转换子集由 TypeScript AST 在本地确定性生成（无需联网、无需 API Key）；超出子集的部分由 LLM 补全或转换。
+
 定位是 **语法对比、学习、快速迁移小段逻辑**，不是全项目迁移工具。
 
-> AI 转换结果，请人工校验。插件不保证转换结果可直接运行。
+> 转换结果请人工校验，插件不保证可直接运行。
 
 ## 功能
 
@@ -12,16 +14,75 @@
 - 先选中代码，再通过快速选择框选择目标语言（Go / Rust / Python）。
 - 打开双栏对照面板：
   - 左栏：原始选中的 TypeScript（只读，语法高亮）。
-  - 右栏：转换后的目标语言代码（语法高亮，可一键复制）。
+  - 右栏：转换后的目标语言代码（语法高亮，可一键复制），标题处标注转换来源。
   - 下方：差异说明、风险点、不兼容提醒（支持加粗与行内代码的只读文本区域）。
 - 面板内可直接切换目标语言重新转换，支持同步滚动、重试。
-- 「保存为 Markdown」：导出对照记录，包含原始 TypeScript、转换结果、差异说明及 AI 校验提示。
+- 「保存为 Markdown」：导出对照记录，包含原始 TypeScript、转换结果、差异说明及校验提示。
 - 界面颜色跟随 VS Code 当前主题（深色 / 浅色 / 高对比度）；代码高亮配色按主题类型取 Dark+ / Light+ 默认值。
 - 只处理选中的片段，不读取整个文件，不扫描工程。
 
+## 转换方式
+
+```
+选区 → TypeScript AST（typescript 编译器，按需懒加载）→ 中间表示（IR）→ 目标语言生成器 → 代码 + 规则诊断
+                                                                      ↓
+                                          存在无法转换的部分或目标暂无生成器时，交给 LLM 增强 / 兜底
+```
+
+结果卡片上的标签表示代码来源：
+
+| 标签 | 含义 |
+| --- | --- |
+| **AST 确定性转换** | 完全由 AST 生成，不调用 LLM。同样输入永远得到同样结果，可离线使用。 |
+| **AST + LLM 增强** | 先生成确定性结果，无法转换的部分交给 LLM 补全；差异说明合并了规则诊断与 LLM 说明。 |
+| **LLM 转换** | 整段代码都不在 AST 子集内时，完全由 LLM 转换。 |
+
+LLM 的参与规则（仅增强与兜底）：
+
+- AST 完整转换时 **不调用 LLM**，即使没有配置 API Key 也能用。
+- 有部分无法转换时，先展示带 `# TODO` 标记的确定性结果，再请求 LLM 补全并更新结果；LLM 不可用或失败时保留确定性结果并在说明中注明。
+- 配置不完整且没有确定性结果时，才提示配置 API Key 或打开设置。
+
+### Python AST 子集
+
+当前支持：
+
+- 函数声明（参数类型标注、默认参数、可选参数、剩余参数、`async` / `await`、`Promise<T>`）
+- 变量声明 `const` / `let`（统一映射为普通赋值）
+- `if` / `else if` / `else`、`while`、`for...of`、经典 `for`（改写为 `while`）
+- `return`、`break`、`continue`、表达式语句、自增自减语句
+- 表达式：算术 / 比较 / 逻辑运算、赋值、三元表达式、调用、属性访问、下标、数组字面量、对象字面量（映射为 `dict`）、模板字符串（映射为 f-string）、`await`
+- 类型：`number` / `string` / `boolean` / `void` / `any`、`T[]`、`Array<T>`、`Record<K, V>`、索引签名、元组、`T | undefined`、字面量类型、`Promise<T>`
+- 常用映射：`console.log` → `print`、`.length` → `len(...)`、`.push` → `.append`、`parseInt` / `parseFloat` / `Number` / `String` / `Boolean`、部分 `Math.*` 与字符串方法
+- `interface` / `type` 声明会被忽略并写入说明
+
+暂不支持（会在说明中列出并在代码中标记 `# TODO`）：`try/catch`、`throw`、`switch`、`class`、`enum`、解构、箭头函数与函数表达式、`new`、`import`、泛型参数、联合类型（除可选类型外）、对象类型字面量、可选链、空值合并、正则等。经典 `for` 改写为 `while` 后若包含 `continue`，也会标记为需人工处理。
+
+### Go AST 子集
+
+生成的是可直接放入 Go 工程的 `package main` 文件：顶层函数与变量为包级声明，顶层可执行语句放入 `func main()`（没有顶层语句时生成空的 `func main() {}`），用到的标准库（`fmt` / `math` / `strconv` / `strings`）按需自动导入。
+
+- **类型**：`number` → `int`（需要小数请显式使用 `float64`）、`string`、`boolean`、`T[]` → `[]T`、`Record<K, V>` / 索引签名 → `map[K]V`、`T | undefined` → 指针 `*T`、可选参数 → 指针类型、剩余参数 → 变参 `...T`、`any` / 未标注类型 → `any`。
+- **语句与表达式**：函数、`const` / `let`（`:=` 或 `var`）、`if` / `else if` / `else`、`while` → `for cond`、经典 `for` → Go 的 `for`、`for...of` → `for ... range`（循环变量未使用时生成 `for range`）、`return`、`break`、`continue`、自增自减、算术 / 比较 / 逻辑运算、数组字面量、对象字面量（`map[string]any`）、模板字符串（`fmt.Sprintf`）。
+- **常用映射**：`console.log` → `fmt.Println`、`.length` → `len(...)`、`.push(v)` → `arr = append(arr, v)`、`parseInt` → `strconv.Atoi` 的忽略错误包装、`parseFloat` → `strconv.ParseFloat`、`Number` / `String`、`Math.floor` / `ceil` / `round` / `abs` / `max` / `min`、`toUpperCase` / `toLowerCase` / `trim` / `startsWith` / `endsWith` → `strings.*`。
+- **会标记为缺口（触发 LLM 增强）**：`async` / `await` 与 `Promise<T>`、三元表达式、`**` 幂运算、`Math.sqrt` / `Math.pow`（返回 `float64` 与 `int` 映射不一致）、`Boolean(...)`、默认参数、嵌套函数声明、元组类型，以及 Python 子集里同样不支持的 `try/catch`、`class` 等。
+- **需要注意的语义差异**（写入说明）：Go 的整数除法会截断小数部分；浮点字面量是 `float64`，与 `int` 混用需显式转换；对象字面量/`Record` 映射为 `map[string]any`，属性访问需改为下标；Go 要求所有局部变量和导入都被使用。
+
+### Rust AST 子集
+
+生成的是可直接放入 Rust 工程的单文件：顶层函数为 `fn` 声明，顶层变量与可执行语句放入 `fn main()`（没有顶层语句时生成 `fn main() {}`）。
+
+- **类型**：`number` → `f64`（需要整数请显式使用 `i64` 等）、`string` → `String`（函数参数映射为 `&str`）、`boolean`、`T[]` → `Vec<T>`（函数参数映射为 `&[T]`）、`Record<K, V>` → `HashMap<K, V>`、`T | undefined` → `Option<T>`、可选参数 → `Option<T>`、元组 → `(T1, T2)`。
+- **可变性**：自动分析赋值、自增自减、`push`、下标赋值等，需要时给 `let` 和函数参数加上 `mut`；会被重新赋值的字符串变量用 `String::from(...)` 初始化。
+- **语句与表达式**：函数、`const` / `let` → `let`、`if` / `else if` / `else`、`while`、经典 `for` → `while`（`i += 1.0`）、`for...of` → `for x in expr.iter().cloned()`、`return`、`break`、`continue`、自增自减 → `+= 1.0` / `-= 1.0`、算术 / 比较 / 逻辑运算、三元表达式 → `if ... else` 表达式、数组字面量 → `vec![...]`、模板字符串与字符串拼接（`+`）→ `format!`。
+- **返回值处理**：返回 `String` 时自动补 `.to_string()`；返回 `Option<T>` 时，字面量/普通值包成 `Some(...)`，本身就是 `Option` 的变量原样返回，`null` / `undefined` 映射为 `None`。
+- **常用映射**：`console.log` → `println!("{:?}", ...)`、`.length` → `(len() as f64)`、`.push(v)` → `vec.push(v);`、`parseInt` / `parseFloat` / `Number` → `.parse::<f64>().unwrap_or(f64::NAN)`、`String(...)` → `format!("{}", ...)`、`Math.floor` / `ceil` / `round` / `abs` / `sqrt` / `pow` / `max` / `min` → `f64::floor` 等关联函数、`**` → `f64::powf`、`toUpperCase` / `toLowerCase` / `trim` / `startsWith` / `endsWith` → 对应方法。
+- **会标记为缺口（触发 LLM 增强）**：`async` / `await` 与 `Promise<T>`、默认参数、对象字面量（需要显式结构体或 `HashMap` 构造）、未标注类型（`any`）、元素类型不一致的数组字面量、`Boolean(...)`、`try/catch`、`class` 等；经典 `for` 改写为 `while` 后若包含 `continue` 也会标记。
+- **需要注意的语义差异**（写入说明）：Rust 对所有权与借用有严格检查，传参时如遇 `String` / `Vec` 变量需要加 `&`；`for...of` 假定遍历集合或切片，字符串请改为 `.chars()`；方法调用按原名保留，需要人工确认类型上存在对应方法。
+
 ## 配置 LLM
 
-插件支持两种 LLM 来源，通过 `tsSnippetTranslator.llm.provider` 切换：
+LLM 仅用于增强与兜底：Python、Go、Rust 的 AST 完整转换不需要任何 LLM 配置；仅当代码超出 AST 子集时才需要配置。插件支持两种 LLM 来源，通过 `tsSnippetTranslator.llm.provider` 切换：
 
 | 来源 | 说明 |
 | --- | --- |
@@ -132,7 +193,7 @@ npm test
 
 测试使用 Node 内置的 `node:test`，由 `tsx` 直接运行 TypeScript。`test/helpers/vscode-mock.cjs` 模拟了 `vscode` 模块（配置、SecretStorage、`vscode.lm`、消息提示），让业务逻辑可以脱离 VS Code 运行。
 
-覆盖范围：提示词拼装、三段输出解析、Markdown 导出、OpenAI 兼容客户端（本地 HTTP 服务）、Copilot 适配层、配置校验、API Key 存取与迁移、provider 分发。
+覆盖范围：Python、Go、Rust AST 转换（函数、控制流、类型、内置映射、可变性分析、不支持项的诊断与部分结果）、面板编排（AST 完整时不调用 LLM、部分结果先展示再增强、LLM 失败保留部分结果、整段不支持时回退到 LLM）、提示词拼装与增强提示词、三段输出解析、Markdown 导出、OpenAI 兼容客户端（本地 HTTP 服务）、Copilot 适配层、配置校验、API Key 存取与迁移、provider 分发。
 
 尚未覆盖：Webview 界面的渲染与交互，以及在真实 VS Code 中运行的集成测试。
 
@@ -200,9 +261,19 @@ CI（`.github/workflows/ci.yml`）会在每次 push 与 PR 时执行类型检查
 │   │   ├── copilot.ts       # GitHub Copilot 适配（vscode.lm）
 │   │   └── complete.ts      # 按 provider 分发到 openai 客户端或 Copilot
 │   ├── panel/
-│   │   ├── TranslatorPanel.ts  # 对照面板：状态管理、消息处理、复制与保存
+│   │   ├── TranslatorPanel.ts  # 对照面板：AST → LLM 增强/兜底编排、消息处理、复制与保存
 │   │   └── html.ts          # webview HTML（CSP + nonce）
-│   ├── shared/types.ts      # 目标语言列表、视图状态与 webview 消息协议
+│   ├── translate/           # AST 确定性转换（Python / Go）
+│   │   ├── translate.ts     # 入口：解析 → IR → 生成，返回代码、诊断与完整性
+│   │   ├── tsToIr.ts        # TypeScript AST → 中间表示，收集不支持项
+│   │   ├── ir.ts            # 语言无关的中间表示
+│   │   ├── python.ts        # Python 代码与类型标注生成
+│   │   ├── go.ts            # Go 代码生成（package main、自动导入、内建映射）
+│   │   ├── rust.ts          # Rust 代码生成（所有权约定、mut 分析、Option/String 处理）
+│   │   └── diagnostics.ts   # 诊断模型与说明格式化
+│   ├── shared/
+│   │   ├── types.ts         # 目标语言列表、视图状态与 webview 消息协议
+│   │   └── url.ts           # 接口地址校验
 │   └── webview/
 │       ├── main.ts          # 双栏对照面板前端脚本（渲染、高亮、同步滚动）
 │       └── controls.ts      # 侧边栏前端脚本（选区预览、语言选择、转换按钮）
@@ -215,6 +286,10 @@ CI（`.github/workflows/ci.yml`）会在每次 push 与 PR 时执行类型检查
 ## 已知限制
 
 - 转换结果不保证语义等价或可直接编译运行，请结合差异说明人工校验。
+- AST 确定性转换支持 Python、Go、Rust 目标，且仅覆盖上文的可转换子集；超出子集的部分仍依赖 LLM。
+- 对象字面量与 `Record` 映射为 Python `dict` / Go `map[string]any`，属性访问 `obj.prop` 需按说明改为下标访问；`number` 在 Python 中映射为 `float`、在 Go 中映射为 `int`、在 Rust 中映射为 `f64`，浮点与整数语义需人工确认。
+- Go / Rust 生成结果未经过 `gofmt` / `rustfmt` 格式化，也未做编译验证；Go 的未使用变量与类型不匹配、Rust 的所有权与借用等问题仍需人工处理。
+- TypeScript 编译器被打包进扩展，vsix 体积约 1MB（压缩后）；类型解析按需懒加载，不影响扩展启动。
 - LLM 来源仅支持 OpenAI 兼容的 Chat Completions 接口，以及 VS Code 内置的 Copilot 模型（需要 Copilot 订阅，且模型由 Copilot 决定）。
 - 面板使用 WebviewPanel 实现，而非 VS Code 的 Custom Editor API（后者需要绑定磁盘文件，不适合临时代码片段）。
 - 语法高亮由内置的 highlight.js 完成，配色按主题类型取 Dark+ / Light+ 的默认值，与编辑器内的高亮（尤其是自定义主题）可能有差异。

@@ -173,6 +173,12 @@ input[type="checkbox"] {
   color: var(--vscode-sideBarTitle-foreground, var(--vscode-foreground));
 }
 
+.tags {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+
 .tag {
   padding: 0 7px;
   font-size: 11px;
