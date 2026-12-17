@@ -5,9 +5,10 @@ import { getSettings, validateSettings } from '../config';
 import { LlmError } from '../llm/client';
 import { complete } from '../llm/complete';
 import { parseLlmOutput } from '../llm/parser';
-import { buildPrompt } from '../llm/prompt';
+import { buildEnhancePrompt, buildPrompt } from '../llm/prompt';
 import { buildMarkdown } from '../markdown';
 import { getTarget, type FromWebviewMessage, type TargetLangId, type ToWebviewMessage, type ViewState } from '../shared/types';
+import { astTranslate } from '../translate/translate';
 import { renderHtml } from './html';
 
 export class TranslatorPanel {
@@ -67,23 +68,64 @@ export class TranslatorPanel {
     const base = { originalCode: this.state.originalCode, targetLang };
     this.render({ ...base, status: 'loading' });
 
+    const ast = astTranslate(base.originalCode, targetLang);
+    if (controller.signal.aborted) return;
+    if (ast?.complete) {
+      return this.render({ ...base, status: 'done', resultCode: ast.code, notes: ast.notes, source: 'ast' });
+    }
+
     const settings = await getSettings(this.context.secrets);
     if (controller.signal.aborted) return;
     const problem = validateSettings(settings);
-    if (problem) return this.render({ ...base, status: 'error', errorMessage: problem.message });
+    const partial = ast?.hasCode ? ast : undefined;
+    if (problem) {
+      if (partial) {
+        return this.render({
+          ...base,
+          status: 'done',
+          resultCode: partial.code,
+          notes: `${partial.notes}\n\n---\n\n**LLM 增强不可用**：${problem.message}`,
+          source: 'ast',
+        });
+      }
+      return this.render({ ...base, status: 'error', errorMessage: problem.message });
+    }
 
+    if (partial) {
+      this.render({ ...base, status: 'done', resultCode: partial.code, notes: partial.notes, source: 'ast', enhancing: true });
+    } else {
+      this.render({ ...base, status: 'loading' });
+    }
+
+    const target = getTarget(targetLang);
     try {
-      const prompt = buildPrompt(settings.promptTemplate, getTarget(targetLang).label, base.originalCode);
+      const prompt = partial
+        ? buildEnhancePrompt(target.label, target.fence, base.originalCode, partial.code, partial.gaps)
+        : buildPrompt(settings.promptTemplate, target.label, base.originalCode);
       const raw = await complete(settings, prompt, controller.signal);
       if (controller.signal.aborted) return;
       const { resultCode, notes } = parseLlmOutput(raw);
-      this.render({ ...base, status: 'done', resultCode, notes });
+      if (partial) {
+        const merged = [partial.notes, `**LLM 增强说明**\n\n${notes || '已补全无法自动转换的部分。'}`].filter(Boolean).join('\n\n---\n\n');
+        return this.render({ ...base, status: 'done', resultCode, notes: merged, source: 'ast+llm' });
+      }
+      this.render({ ...base, status: 'done', resultCode, notes, source: 'llm' });
     } catch (err) {
       if (controller.signal.aborted) return;
+      const message = err instanceof Error ? err.message : String(err);
+      if (partial) {
+        return this.render({
+          ...base,
+          status: 'done',
+          resultCode: partial.code,
+          notes: `${partial.notes}\n\n---\n\n**LLM 增强失败**：${message}\n\n以上为确定性转换结果，无法自动转换的部分已在代码中标记 TODO。`,
+          source: 'ast',
+        });
+      }
       this.render({
         ...base,
         status: 'error',
-        errorMessage: err instanceof Error ? err.message : String(err),
+        errorMessage: message,
         rawOutput: err instanceof LlmError ? err.raw : undefined,
       });
     }

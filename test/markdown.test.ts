@@ -1,6 +1,6 @@
 import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
-import { AI_DISCLAIMER, buildMarkdown } from '../src/markdown';
+import { AI_DISCLAIMER, AST_DISCLAIMER, buildMarkdown } from '../src/markdown';
 import type { ViewState } from '../src/shared/types';
 
 const now = new Date('2026-12-12T15:00:00Z');
@@ -34,5 +34,19 @@ describe('buildMarkdown', () => {
   it('uses a longer fence when the code itself contains backticks', () => {
     const md = buildMarkdown({ originalCode: 'x', targetLang: 'rust', status: 'done', resultCode: 'let s = "```";' }, now);
     assert.ok(md.includes('````rust\nlet s = "```";\n````'));
+  });
+
+  it('records the AST source and uses the non-AI disclaimer for deterministic results', () => {
+    const md = buildMarkdown({ originalCode: 'const x = 1;', targetLang: 'python', status: 'done', resultCode: 'x = 1', notes: 'n', source: 'ast' }, now);
+    assert.ok(md.includes(`> ${AST_DISCLAIMER}`));
+    assert.ok(md.includes('- 转换方式：AST 确定性转换'));
+  });
+
+  it('keeps the AI disclaimer for llm and ast+llm results', () => {
+    for (const source of ['llm', 'ast+llm'] as const) {
+      const md = buildMarkdown({ originalCode: 'x', targetLang: 'python', status: 'done', resultCode: 'x = 1', notes: 'n', source }, now);
+      assert.ok(md.includes(`> ${AI_DISCLAIMER}`));
+      assert.ok(md.includes('- 转换方式：'));
+    }
   });
 });

@@ -16,6 +16,8 @@ export interface VscodeMock {
     models: any[];
     lmSelector: unknown;
     commands: unknown[][];
+    panels: any[];
+    clipboard: string[];
   };
   reset(): void;
   createSecretStorage(): SecretStorageMock;

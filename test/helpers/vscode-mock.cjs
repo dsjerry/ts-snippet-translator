@@ -1,6 +1,44 @@
 const config = {};
 const messages = { info: [], warn: [], error: [] };
-const state = { inputBoxResult: undefined, errorChoice: undefined, models: [], lmSelector: undefined, commands: [] };
+const state = { inputBoxResult: undefined, errorChoice: undefined, models: [], lmSelector: undefined, commands: [], panels: [], clipboard: [] };
+
+function createWebviewPanel(viewType, title, column, options) {
+  const messageListeners = [];
+  const disposeListeners = [];
+  const posted = [];
+  const panel = {
+    viewType,
+    title,
+    options,
+    posted,
+    webview: {
+      html: '',
+      cspSource: 'vscode-resource:',
+      asWebviewUri: (uri) => uri,
+      onDidReceiveMessage: (cb) => {
+        messageListeners.push(cb);
+        return { dispose() {} };
+      },
+      postMessage: async (msg) => {
+        posted.push(JSON.parse(JSON.stringify(msg)));
+        return true;
+      },
+    },
+    onDidDispose: (cb) => {
+      disposeListeners.push(cb);
+      return { dispose() {} };
+    },
+    dispose() {},
+    _emit(msg) {
+      messageListeners.forEach((cb) => cb(msg));
+    },
+    _dispose() {
+      disposeListeners.forEach((cb) => cb());
+    },
+  };
+  state.panels.push(panel);
+  return panel;
+}
 
 class LanguageModelError extends Error {
   constructor(message, code = 'Unknown') {
@@ -44,8 +82,19 @@ const vscode = {
       },
     }),
     onDidChangeConfiguration: () => ({ dispose() {} }),
+    fs: { writeFile: async () => undefined },
+  },
+  env: {
+    clipboard: {
+      writeText: async (text) => {
+        state.clipboard.push(text);
+      },
+    },
   },
   window: {
+    createWebviewPanel,
+    setStatusBarMessage: () => ({ dispose() {} }),
+    showSaveDialog: async () => undefined,
     showInputBox: async () => state.inputBoxResult,
     showInformationMessage: async (m) => {
       messages.info.push(m);
@@ -105,6 +154,8 @@ function reset() {
   state.models = [];
   state.lmSelector = undefined;
   state.commands.length = 0;
+  state.panels.length = 0;
+  state.clipboard.length = 0;
 }
 
 module.exports = { vscode, config, messages, state, reset, createSecretStorage, LanguageModelError };

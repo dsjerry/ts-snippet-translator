@@ -8,6 +8,14 @@ export type TargetLangId = (typeof TARGET_LANGUAGES)[number]['id'];
 
 export const getTarget = (id: TargetLangId) => TARGET_LANGUAGES.find((t) => t.id === id)!;
 
+export type TranslationSource = 'ast' | 'llm' | 'ast+llm';
+
+export const SOURCE_LABELS: Record<TranslationSource, string> = {
+  ast: 'AST 确定性转换',
+  llm: 'LLM 转换',
+  'ast+llm': 'AST + LLM 增强',
+};
+
 export interface ViewState {
   originalCode: string;
   targetLang: TargetLangId;
@@ -16,6 +24,8 @@ export interface ViewState {
   notes?: string;
   errorMessage?: string;
   rawOutput?: string;
+  source?: TranslationSource;
+  enhancing?: boolean;
 }
 
 export type ToWebviewMessage = { type: 'state'; state: ViewState };

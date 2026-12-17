@@ -33,7 +33,7 @@ export function renderHtml({ cspSource, nonce, scriptUri, styleUri }: HtmlOption
   </header>
 
   <div class="notice">
-    <span class="grow">AI 转换结果，请人工校验。不保证可直接运行。</span>
+    <span class="grow" id="disclaimer">AI 转换结果，请人工校验。不保证可直接运行。</span>
   </div>
 
   <div id="error" class="notice error" hidden>
@@ -54,7 +54,10 @@ export function renderHtml({ cspSource, nonce, scriptUri, styleUri }: HtmlOption
     <section class="card">
       <header class="card-head">
         <span class="card-title">转换结果</span>
-        <span class="tag" id="targetName"></span>
+        <span class="tags">
+          <span class="tag" id="sourceBadge" hidden></span>
+          <span class="tag" id="targetName"></span>
+        </span>
       </header>
       <div class="scroll" id="rightScroll">
         <div id="loading" class="loading" hidden><span class="spinner"></span><span>正在调用 LLM 转换…</span></div>

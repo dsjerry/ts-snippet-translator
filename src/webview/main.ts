@@ -5,6 +5,7 @@ import rust from 'highlight.js/lib/languages/rust';
 import python from 'highlight.js/lib/languages/python';
 import {
   getTarget,
+  SOURCE_LABELS,
   type FromWebviewMessage,
   type TargetLangId,
   type ToWebviewMessage,
@@ -34,6 +35,8 @@ const els = {
   original: $('original'),
   result: $('result'),
   targetName: $('targetName'),
+  sourceBadge: $('sourceBadge'),
+  disclaimer: $('disclaimer'),
   loading: $('loading'),
   hint: $('hint'),
   notes: $('notes'),
@@ -66,6 +69,17 @@ function render(state: ViewState) {
 
   els.target.value = state.targetLang;
   els.targetName.textContent = target.label;
+  if (state.source) {
+    els.sourceBadge.hidden = false;
+    els.sourceBadge.textContent = state.enhancing ? 'AST 转换 · LLM 补全中…' : SOURCE_LABELS[state.source];
+  } else {
+    els.sourceBadge.hidden = true;
+    els.sourceBadge.textContent = '';
+  }
+  els.disclaimer.textContent =
+    state.source === 'ast'
+      ? '自动转换结果（AST 确定性转换），请人工校验。不保证可直接运行。'
+      : 'AI 转换结果，请人工校验。不保证可直接运行。';
   els.original.innerHTML = highlight(state.originalCode, 'typescript');
   els.result.innerHTML = hasCode ? highlight(resultCode, target.highlight) : '';
   els.loading.hidden = state.status !== 'loading';

@@ -1,7 +1,7 @@
 {
   "name": "ts-snippet-translator",
   "displayName": "TS Snippet Translator",
-  "description": "面向开发者的 TypeScript 小段代码跨语言对照工具：选中代码，一键转换为 Go / Rust / Python 并附带差异说明。",
+  "description": "面向开发者的 TypeScript 小段代码跨语言对照工具：AST 确定性转换（Python / Go / Rust）优先，LLM 增强与兜底，附带差异说明。",
   "version": "0.1.0",
   "publisher": "your-publisher-id",
   "author": {

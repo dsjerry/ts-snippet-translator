@@ -4,6 +4,20 @@
 
 ## [Unreleased]
 
+### Added
+
+- AST 确定性转换（Python 先行）：用 TypeScript 编译器解析选区，经中间表示（IR）生成 Python 代码与规则化差异说明；无需 API Key 与网络。
+- Go AST 生成器：生成 `package main` 文件（顶层语句放入 `func main()`）、按需导入标准库，支持类型/控制流/表达式与常用内建映射，并标注整数除法、指针可选类型、未支持语法等差异。
+- Rust AST 生成器：生成单文件 `fn main()`，自动分析可变性并添加 `mut`，支持 `&str` / `String`、`&[T]` / `Vec<T>`、`Option<T>`、`format!`、`f64` 方法映射，并标注所有权、借用、未支持语法等差异。
+- 结果卡片显示转换来源标签：AST 确定性转换 / AST + LLM 增强 / LLM 转换。
+- 部分无法转换时先生成带 `# TODO` 标记的确定性结果，再调用 LLM 补全；LLM 不可用或失败时保留部分结果。
+- 增强提示词 `buildEnhancePrompt` 与面板级编排测试。
+
+### Changed
+
+- LLM 定位调整为增强与兜底：AST 完整转换时不调用 LLM；Go / Rust 以及超出子集的代码仍由 LLM 处理。
+- 面板免责声明与 Markdown 导出按转换来源区分，并记录转换方式。
+
 ## [0.1.0] - 2026-12-14
 
 ### Added
